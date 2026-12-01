@@ -368,8 +368,10 @@ public class JavaHttpsProbe {
     c.setConnectTimeout(15000);
     c.setReadTimeout(20000);
     c.setInstanceFollowRedirects(false);
+    c.connect();
+    String cipher = c.getCipherSuite();
     int code = c.getResponseCode();
-    System.out.println("HTTP " + code + ", TLS=" + c.getCipherSuite());
+    System.out.println("HTTP " + code + ", TLS=" + cipher);
     c.disconnect();
   }
 }
