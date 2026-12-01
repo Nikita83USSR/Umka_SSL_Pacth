@@ -460,7 +460,7 @@ restart_and_check_service() {
   while [ "$waited" -lt 65 ]; do
     sleep 5
     waited=$((waited + 5))
-    tls_errors="$(journalctl -u "$SERVICE" --since "$started" --no-pager 2>/dev/null | grep -Ei 'PKIX path building failed|SSLHandshakeException|SunCertPathBuilderException' | sed -r 's/.*(PKIX path building failed|SSLHandshakeException|SunCertPathBuilderException).*/TLS: \1/' | sort -u)"
+    tls_errors="$(journalctl "_PID=$new_pid" --since "$started" --no-pager 2>/dev/null | grep -Ei 'PKIX path building failed|SSLHandshakeException|SunCertPathBuilderException' | sed -r 's/.*(PKIX path building failed|SSLHandshakeException|SunCertPathBuilderException).*/TLS: \1/' | sort -u)"
     if [ -n "$tls_errors" ]; then
       break
     fi
