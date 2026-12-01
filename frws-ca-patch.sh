@@ -25,6 +25,7 @@ MODE='menu'
 YES=0
 BUNDLE_ARG=''
 TMP_WORK=''
+TMP_BUNDLE_DIR=''
 BACKUP_DIR=''
 LOG_FILE=''
 
@@ -34,11 +35,12 @@ usage() {
   sudo bash frws-ca-patch.sh                 Интерактивное меню
   sudo bash frws-ca-patch.sh --check         Только диагностика
   sudo bash frws-ca-patch.sh --auto          Автоисправление с одним подтверждением
-  sudo bash frws-ca-patch.sh --auto --yes    Автоисправление без вопросов
+  sudo bash frws-ca-patch.sh --auto --yes    Полностью автоматический режим
   sudo bash frws-ca-patch.sh --bundle /path/to/cacert.pem --auto
 
-Файл cacert.pem (Mozilla CA bundle с curl.se) должен лежать рядом со скриптом
-или быть указан через --bundle. Скрипт не скачивает его сам и не использует apt.
+Если cacert.pem не передан и не лежит рядом со скриптом, скрипт сам скачает
+Mozilla CA bundle с https://curl.se/ca/cacert.pem. TLS-проверка не отключается.
+Для Debian 8 Jessie apt/apt-get не используются.
 USAGE
 }
 
@@ -48,6 +50,9 @@ fail() { say "ОШИБКА: $*"; return 1; }
 cleanup() {
   if [ -n "$TMP_WORK" ] && [ -d "$TMP_WORK" ]; then
     rm -rf "$TMP_WORK"
+  fi
+  if [ -n "$TMP_BUNDLE_DIR" ] && [ -d "$TMP_BUNDLE_DIR" ]; then
+    rm -rf "$TMP_BUNDLE_DIR"
   fi
 }
 trap cleanup EXIT INT TERM
@@ -138,22 +143,24 @@ check_platform() {
 resolve_bundle() {
   if [ -n "$BUNDLE_ARG" ]; then
     BUNDLE_ARG="$(readlink -f "$BUNDLE_ARG" 2>/dev/null || echo "$BUNDLE_ARG")"
-  else
+    [ -s "$BUNDLE_ARG" ] || { fail "указанный bundle не найден: $BUNDLE_ARG"; return 1; }
+  elif [ -s "$SCRIPT_DIR/cacert.pem" ]; then
     BUNDLE_ARG="$SCRIPT_DIR/cacert.pem"
-  fi
-  if [ ! -s "$BUNDLE_ARG" ]; then
-    say 'Не найден исходный Mozilla CA bundle.'
-    say "Ожидаемый путь: $SCRIPT_DIR/cacert.pem"
-    if [ -t 0 ]; then
-      printf 'Введите полный путь к cacert.pem (Enter — отмена): '
-      read -r BUNDLE_ARG
+  else
+    command -v curl >/dev/null 2>&1 || { fail 'curl отсутствует: не могу автоматически скачать Mozilla CA bundle'; return 1; }
+    TMP_BUNDLE_DIR="$(mktemp -d /tmp/frws-ca-bundle.XXXXXX 2>/dev/null)" || { fail 'не удалось создать временный каталог для CA bundle'; return 1; }
+    BUNDLE_ARG="$TMP_BUNDLE_DIR/cacert.pem"
+    say 'Рядом со скриптом cacert.pem не найден; скачиваю свежий Mozilla CA bundle с curl.se...'
+    if ! curl -fL --connect-timeout 15 --max-time 120 --retry 2 --retry-delay 2 -sS 'https://curl.se/ca/cacert.pem' -o "$BUNDLE_ARG"; then
+      rm -f "$BUNDLE_ARG"
+      fail 'не удалось скачать Mozilla CA bundle. TLS-проверка не отключалась; изменений в системе ещё не выполнялось.'
+      return 1
     fi
+    [ -s "$BUNDLE_ARG" ] || { fail 'скачанный cacert.pem пустой'; return 1; }
   fi
-  [ -n "$BUNDLE_ARG" ] && [ -s "$BUNDLE_ARG" ] || return 1
   BUNDLE_ARG="$(readlink -f "$BUNDLE_ARG" 2>/dev/null || echo "$BUNDLE_ARG")"
   return 0
 }
-
 count_pem_blocks() {
   local f="$1"
   grep -c 'BEGIN CERTIFICATE' "$f" 2>/dev/null || true
